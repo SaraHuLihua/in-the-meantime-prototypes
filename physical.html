@@ -97,6 +97,14 @@
     <div class="row"><button class="btn ghost" id="galclose">Close</button></div>
   </div>
 </div>
+<div id="picker" class="overlay" hidden>
+  <div class="card" style="max-width:820px">
+    <h1>Choose what to knit</h1>
+    <p>Each card is a figure. Grey means you have not knitted it yet; once you finish it, it takes its colours.</p>
+    <div id="pickcards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px"></div>
+    <div class="row"><button class="btn ghost" id="pickclose">Back</button></div>
+  </div>
+</div>
 <div id="editor" class="overlay" hidden>
   <div class="card" style="max-width:600px">
     <h1>Level editor</h1>
@@ -488,10 +496,10 @@ function saveSession(rec) {
 function menuKey(e) {
   if (document.activeElement && document.activeElement.tagName === 'INPUT' && e.key !== 'Enter') return;
   if (/^[0-9=\-]$/.test(e.key)) { e.preventDefault(); const ix = { '0': 9, '-': 10, '=': 11 }[e.key] ?? (+e.key - 1); if (MODES[ix]) { selMode = MODES[ix].id; renderModes(); } }
-  else if (e.key === 'Enter') { e.preventDefault(); startSession(); }
+  else if (e.key === 'Enter') { e.preventDefault(); openPicker(); }
 }
 
-$('start').onclick = startSession;
+$('start').onclick = openPicker;
 $('export').onclick = async () => {
   const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const text = [CSV_COLS.join(',')].concat(sessions.map(r => CSV_COLS.map(c => esc(r[c])).join(','))).join('\n');
@@ -1760,6 +1768,7 @@ function discoverStitch(type) {
   G.judge = { text: 'Stitch!', t: now(), bad: false };
   if (G.fabCount >= SOCK_CELLS.length) {     // all the stitches of the sock are made: the piece is finished
     G.finished = true;
+    markDone(levels[curLevel].name);
     G.glowT = now();
     sound('row');
   }
@@ -2373,6 +2382,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!$('gallery').hidden) { e.preventDefault(); $('galclose').click(); }
+  if (!$('picker').hidden) { e.preventDefault(); $('pickclose').click(); }
   else if (!$('editor').hidden) { e.preventDefault(); $('edclose').click(); }
 });
 
@@ -2431,6 +2441,49 @@ function galleryCard(L, i) {
 $('openGallery').onclick = () => { $('menu').hidden = true; $('gallery').hidden = false; renderGallery(); };
 $('galclose').onclick = () => { $('gallery').hidden = true; goMenu(); refreshLevelSelect(); };
 
+/* ───── Picker: choose the figure before the game starts. Cards are grey until the figure is finished ───── */
+function doneFigures() { try { return JSON.parse(localStorage.getItem('itm_done') || '[]'); } catch (e) { return []; } }
+function markDone(name) { const d = doneFigures(); if (!d.includes(name)) { d.push(name); localStorage.setItem('itm_done', JSON.stringify(d)); } }
+function openPicker() { $('menu').hidden = true; $('picker').hidden = false; renderPicker(); }
+function renderPicker() {
+  const box = $('pickcards');
+  box.innerHTML = '';
+  const done = doneFigures();
+  levels.forEach((L, i) => {
+    const isDone = done.includes(L.name);
+    const card = document.createElement('div');
+    card.style.cssText = 'background:#f7ecd9;color:#2b1b11;border-radius:12px;padding:10px';
+    const title = document.createElement('div');
+    title.style.cssText = 'font:600 15px system-ui';
+    title.textContent = L.name;
+    const info = document.createElement('div');
+    info.style.cssText = 'font:13px system-ui;color:#6a5a48;margin:2px 0 8px';
+    info.textContent = isDone ? 'Finished' : 'Not knitted yet';
+    const pv = document.createElement('div');
+    pv.style.cssText = 'display:grid;grid-template-columns:repeat(8,10px);gap:2px;margin-bottom:8px';
+    for (let r = 0; r < L.rows.length; r++) {
+      for (let c = 0; c < ROW_LEN; c++) {
+        const ch = L.rows[r][c] || '.';
+        const d = document.createElement('div');
+        if (ch === '.') d.style.cssText = 'width:10px;height:10px';
+        else {
+          const ci = L.cols && L.cols[r] && Number.isInteger(L.cols[r][c]) ? L.cols[r][c] : (ch === 'P' ? 1 : 0);
+          const colour = isDone ? PALETTE[ci].hex : '#cfc6b5';
+          d.style.cssText = `width:10px;height:10px;border-radius:2px;background:${colour}`;
+        }
+        pv.appendChild(d);
+      }
+    }
+    const go = document.createElement('button');
+    go.className = 'btn';
+    go.textContent = 'Knit this';
+    go.onclick = () => { curLevel = i; $('picker').hidden = true; startSession(); };
+    card.append(title, info, pv, go);
+    box.appendChild(card);
+  });
+}
+$('pickclose').onclick = () => { $('picker').hidden = true; goMenu(); refreshLevelSelect(); };
+
 refreshLevelSelect();
 const cv = $('c');
 const ctx = cv.getContext('2d');
@@ -2444,8 +2497,12 @@ addEventListener('resize', resize);
 resize();
 requestAnimationFrame(frame);
 
-/* Opened from the hub page: ?v=D (Physical movement) or ?v=E (Physical movement + Text) starts that variant at once */
-(function(){ if (['D','E'].includes(new URLSearchParams(location.search).get('v'))) { mode = 'discover'; startSession(); } })();
+/* Opened from the hub page: ?v=D (Physical movement) or ?v=E (Physical movement + Text) opens the figure picker first */
+(function(){
+  const q = new URLSearchParams(location.search);
+  if (!['D','E'].includes(q.get('v'))) return;
+  openPicker();
+})();
 
 (function(){ if (new URLSearchParams(location.search).has('editor') && !new URLSearchParams(location.search).has('v')) { $('menu').hidden = true; $('editor').hidden = false; edLoad(curLevel); } })();
 </script>
